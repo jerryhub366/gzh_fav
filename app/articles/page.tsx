@@ -354,6 +354,8 @@ export default function ArticlesPage() {
 
   const allCount = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
   const filtering = Boolean(query || source);
+  // 登录状态和链接里的筛选读完之前还没开始拉列表，先显示“加载中”
+  const ready = authorized !== null && source !== null;
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-6 sm:py-10">
@@ -467,8 +469,8 @@ export default function ArticlesPage() {
       </section>
 
       <section className="space-y-3" aria-busy={loading}>
-        {loading && articles.length === 0 ? <p className="py-10 text-center text-gray-500">加载中…</p> : null}
-        {!loading && articles.length === 0 ? (
+        {(loading || !ready) && articles.length === 0 ? <p className="py-10 text-center text-gray-500">加载中…</p> : null}
+        {ready && !loading && articles.length === 0 ? (
           <p className="py-10 text-center text-gray-500">{filtering ? '没找到相关的文章。' : '这里还没有内容。'}</p>
         ) : null}
         {articles.map((article) => (
