@@ -8,6 +8,7 @@ import {
   type ArticleStatus,
 } from '../../lib/articleWorkflow';
 import { getAdminSession } from '../../lib/adminClient';
+import { P_SITE_URL, SITE_NAME, SITE_TAGLINE, formatDateTime } from '../../lib/format';
 
 const PAGE_SIZE = 20;
 
@@ -48,10 +49,12 @@ function ArticleCard({
   article,
   canManage,
   onUpdated,
+  onSource,
 }: {
   article: Article;
   canManage: boolean;
   onUpdated: () => void;
+  onSource: (source: string) => void;
 }) {
   const articleTags = (article.tags || []).join(', ');
   const [expanded, setExpanded] = useState(false);
@@ -110,23 +113,23 @@ function ArticleCard({
             {article.sourceType ? <span className="text-gray-400">{article.sourceType}</span> : null}
           </div>
           <h2 className="text-lg font-semibold leading-snug sm:text-xl">
-            <a href={`/${article.id}`} className="text-blue-700 hover:underline dark:text-blue-400">
-              {article.index ? `${article.index}. ` : ''}
+            <a href={`/${article.id}`} className="text-gray-900 hover:text-blue-700 dark:text-gray-100 dark:hover:text-blue-400">
+              {canManage && article.index ? `${article.index}. ` : ''}
               {displayArticleTitle(article.title)}
             </a>
           </h2>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-500 dark:text-gray-400">
-            <span>{article.author}</span>
-            <span>
-              收藏于{' '}
-              {new Date(article.collectedAt).toLocaleString(undefined, {
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </span>
+            {article.author ? (
+              <button
+                type="button"
+                onClick={() => onSource(article.author)}
+                className="hover:text-gray-900 dark:hover:text-white"
+                title="只看这个来源"
+              >
+                {article.author}
+              </button>
+            ) : null}
+            <span>收藏于 {formatDateTime(article.collectedAt)}</span>
             <a href={article.url} target="_blank" rel="noopener noreferrer" className="hover:text-blue-600">
               原文 ↗
             </a>
@@ -226,6 +229,7 @@ export default function ArticlesPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('inbox');
   const [searchDraft, setSearchDraft] = useState('');
   const [query, setQuery] = useState('');
+  const [source, setSource] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [authEnabled, setAuthEnabled] = useState(true);
   const [collecting, setCollecting] = useState(false);
@@ -235,6 +239,21 @@ export default function ArticlesPage() {
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   const hasMore = articles.length < total;
+
+  // 从链接里读来源筛选（文章页点来源会带 ?source= 过来）
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSource(params.get('source') || '');
+  }, []);
+
+  const chooseSource = useCallback((value: string) => {
+    setSource(value);
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set('source', value);
+    else url.searchParams.delete('source');
+    window.history.replaceState(null, '', url.toString());
+    window.scrollTo({ top: 0 });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -257,8 +276,9 @@ export default function ArticlesPage() {
 
       try {
         const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
-        if (authorized !== false && statusFilter !== 'all') params.set('status', statusFilter);
-        if (authorized !== false && query) params.set('q', query);
+        if (authorized === true && statusFilter !== 'all') params.set('status', statusFilter);
+        if (query) params.set('q', query);
+        if (source) params.set('source', source);
         const response = await fetch(`/api/articles?${params}`, {
           cache: 'no-store',
         });
@@ -275,13 +295,15 @@ export default function ArticlesPage() {
         else setLoadingMore(false);
       }
     },
-    [authorized, query, statusFilter],
+    [authorized, query, source, statusFilter],
   );
 
   useEffect(() => {
+    // 等登录状态和链接里的筛选都读完再拉第一页，免得先拉一遍全部
+    if (authorized === null || source === null) return;
     setArticles((previous) => (previous.length ? previous : []));
     fetchArticles(0);
-  }, [fetchArticles]);
+  }, [authorized, fetchArticles, source]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -315,18 +337,11 @@ export default function ArticlesPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '收藏失败');
 
-      const firstSaved = data.collectedAt
-        ? new Date(data.collectedAt).toLocaleString(undefined, {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        : '';
+      const firstSaved = data.collectedAt ? formatDateTime(data.collectedAt) : '';
       setMessage(`${data.existed ? '已收藏过' : '收藏成功'}！最早入库时间：${firstSaved}（${data.shortLink}）`);
       setUrl('');
       setStatusFilter('inbox');
+      chooseSource('');
       setQuery('');
       setSearchDraft('');
       await fetchArticles(0);
@@ -338,50 +353,54 @@ export default function ArticlesPage() {
   };
 
   const allCount = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
+  const filtering = Boolean(query || source);
 
   return (
-    <main className="mx-auto max-w-5xl p-4 sm:p-6">
-      <div className="mb-6 flex items-center justify-between gap-4">
+    <main className="mx-auto max-w-3xl px-5 py-6 sm:py-10">
+      <div className="mb-6 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold sm:text-4xl">GZH Fav</h1>
-          <p className="mt-1 text-sm text-gray-500">先收藏，稍后判断；真正值得的再深入研究。</p>
+          <h1 className="text-3xl font-bold sm:text-4xl">{SITE_NAME}</h1>
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+            {authorized === true ? SITE_TAGLINE : `Jerry 的阅读收藏，按收藏时间倒序。${SITE_TAGLINE}`}
+          </p>
         </div>
         {authorized ? (
-          <a href="/notes" className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800">
+          <a href="/notes" className="shrink-0 rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-600 hover:bg-white dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800">
             Quick Notes
+          </a>
+        ) : authorized === false ? (
+          <a href={P_SITE_URL} className="shrink-0 pt-2 text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white">
+            ← P 站
           </a>
         ) : null}
       </div>
 
-      <form onSubmit={handleSubmit} className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-4 dark:border-blue-900 dark:bg-blue-950/20">
-        <label htmlFor="collect-url" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200">
-          快速收藏
-        </label>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <input
-            id="collect-url"
-            type="url"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="粘贴公众号、X 或其他网页链接"
-            className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white p-3 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            disabled={!authorized || collecting}
-            required
-          />
-          <button type="submit" disabled={!authorized || collecting || !url} className="rounded-lg bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
-            {collecting ? '收藏中…' : '收藏'}
-          </button>
-        </div>
-        {authorized === false ? (
-          <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
-            {authEnabled ? '请先使用管理员链接登录，公开访客只能阅读。' : '尚未配置 ADMIN_TOKEN，收藏与私人备注已停用。'}
-          </p>
-        ) : null}
-        {message ? <p className="mt-2 text-sm text-gray-700 dark:text-gray-200">{message}</p> : null}
-      </form>
+      {authorized === true ? (
+        <form onSubmit={handleSubmit} className="mb-6 rounded-xl border border-blue-100 bg-blue-50/60 p-4 dark:border-blue-900 dark:bg-blue-950/20">
+          <label htmlFor="collect-url" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200">
+            快速收藏
+          </label>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              id="collect-url"
+              type="url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="粘贴公众号、X 或其他网页链接"
+              className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white p-3 text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              disabled={collecting}
+              required
+            />
+            <button type="submit" disabled={collecting || !url} className="rounded-lg bg-blue-600 px-6 py-3 font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+              {collecting ? '收藏中…' : '收藏'}
+            </button>
+          </div>
+          {message ? <p className="mt-2 text-sm text-gray-700 dark:text-gray-200">{message}</p> : null}
+        </form>
+      ) : null}
 
-      {authorized ? (
-        <section className="mb-5 space-y-3">
+      <section className="mb-5 space-y-3">
+        {authorized === true ? (
           <div className="flex gap-2 overflow-x-auto pb-1">
             <button
               type="button"
@@ -401,39 +420,65 @@ export default function ArticlesPage() {
               </button>
             ))}
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <form
-              className="flex min-w-0 flex-1 gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setQuery(searchDraft.trim());
+        ) : null}
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <form
+            className="flex min-w-0 flex-1 gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setQuery(searchDraft.trim());
+            }}
+          >
+            <input
+              type="search"
+              value={searchDraft}
+              onChange={(event) => {
+                setSearchDraft(event.target.value);
+                if (!event.target.value) setQuery('');
               }}
-            >
-              <input
-                type="search"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                placeholder="搜索标题、作者或 URL"
-                className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
-              />
-              <button type="submit" className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600">
-                搜索
+              placeholder={authorized === true ? '搜索标题、作者或 URL' : '搜索标题或来源'}
+              className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
+            />
+            <button type="submit" className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm dark:border-gray-600 dark:bg-gray-900">
+              搜索
+            </button>
+          </form>
+          {authorized === true && (statusCounts.research || 0) > 0 ? (
+            <a href="/api/research/export" className="rounded-lg bg-purple-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-purple-700">
+              导出研究包（{statusCounts.research}）
+            </a>
+          ) : null}
+        </div>
+        {source || (filtering && !loading) ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+            {source ? (
+              <button
+                type="button"
+                onClick={() => chooseSource('')}
+                className="rounded-full bg-gray-900 px-3 py-1 text-white dark:bg-white dark:text-gray-900"
+                title="取消来源筛选"
+              >
+                来源：{source} ✕
               </button>
-            </form>
-            {(statusCounts.research || 0) > 0 ? (
-              <a href="/api/research/export" className="rounded-lg bg-purple-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-purple-700">
-                导出研究包（{statusCounts.research}）
-              </a>
             ) : null}
+            {!loading ? <span>共 {total} 篇</span> : null}
           </div>
-        </section>
-      ) : null}
+        ) : null}
+      </section>
 
-      <section className="space-y-4" aria-busy={loading}>
+      <section className="space-y-3" aria-busy={loading}>
         {loading && articles.length === 0 ? <p className="py-10 text-center text-gray-500">加载中…</p> : null}
-        {!loading && articles.length === 0 ? <p className="py-10 text-center text-gray-500">这里还没有内容。</p> : null}
+        {!loading && articles.length === 0 ? (
+          <p className="py-10 text-center text-gray-500">{filtering ? '没找到相关的文章。' : '这里还没有内容。'}</p>
+        ) : null}
         {articles.map((article) => (
-          <ArticleCard key={article.id} article={article} canManage={authorized === true} onUpdated={() => fetchArticles(0)} />
+          <ArticleCard
+            key={article.id}
+            article={article}
+            canManage={authorized === true}
+            onUpdated={() => fetchArticles(0)}
+            onSource={chooseSource}
+          />
         ))}
         <div ref={sentinelRef} />
         {loadingMore ? <p className="py-4 text-center text-gray-500">继续加载…</p> : null}

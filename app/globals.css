@@ -2,28 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 纯色底：浅色用米白（和 P 站一个调子），深色用近黑 */
 :root {
-  --foreground-rgb: 0, 0, 0;
-  --background-start-rgb: 214, 219, 220;
-  --background-end-rgb: 255, 255, 255;
+  --foreground-rgb: 28, 25, 23;
+  --background-rgb: 250, 248, 243;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --foreground-rgb: 255, 255, 255;
-    --background-start-rgb: 0, 0, 0;
-    --background-end-rgb: 0, 0, 0;
+    --foreground-rgb: 236, 236, 236;
+    --background-rgb: 17, 17, 17;
   }
 }
 
 body {
   color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-      to bottom,
-      transparent,
-      rgb(var(--background-end-rgb))
-    )
-    rgb(var(--background-start-rgb));
+  background: rgb(var(--background-rgb));
 }
 
 @layer utilities {
@@ -32,9 +26,21 @@ body {
   }
 }
 
+/* 正文：限宽由页面容器控制（约 680px），这里管字号、行高和图片 */
+.article-content {
+  font-size: 17px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
 .article-content p {
   margin: 0 0 1em;
   line-height: 1.8;
+}
+
+.article-content img {
+  max-width: 100% !important;
+  height: auto !important;
 }
 
 .article-content a {

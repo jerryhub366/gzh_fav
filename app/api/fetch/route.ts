@@ -7,6 +7,7 @@ import ensureSeq from '../../../lib/db/ensureSeq';
 import ensureArticleWorkflow from '../../../lib/db/ensureArticleWorkflow';
 import { sanitizeArticleHtml } from '../../../lib/html';
 import { isAdminRequest } from '../../../lib/admin';
+import { cleanUrl } from '../../../lib/format';
 import { extractDedaoArticle, isDedaoUrl } from '../../../lib/extractors/dedao';
 import { fetchXArticle, isXUrl } from '../../../lib/extractors/x';
 
@@ -336,21 +337,41 @@ function getContentHtml($: cheerio.CheerioAPI) {
   return bestHtml;
 }
 
+// 短链 id = md5(链接) 前 6 位。以前存的是带追踪参数的原链接，所以同一篇再收一次时，
+// 先看用原链接算出的 id 有没有，有就沿用，免得同一篇存成两条。
+// 文章页的“重新提取”会带上自己的 id，直接沿用，避免另存一条。
+async function resolveArticleId(cleaned: URL, original: URL, requestedId?: unknown) {
+  if (typeof requestedId === 'string' && /^[0-9a-f]{6}$/.test(requestedId)) {
+    const { rows } = await sql`SELECT id FROM articles WHERE id = ${requestedId}`;
+    if (rows[0]) return requestedId;
+  }
+  const cleanId = createHash('md5').update(cleaned.toString()).digest('hex').substring(0, 6);
+  const originalId = createHash('md5').update(original.toString()).digest('hex').substring(0, 6);
+  if (cleanId === originalId) return cleanId;
+  const { rows } = await sql`SELECT id FROM articles WHERE id IN (${cleanId}, ${originalId})`;
+  if (rows.some((row: any) => row.id === cleanId)) return cleanId;
+  if (rows.some((row: any) => row.id === originalId)) return originalId;
+  return cleanId;
+}
+
 export async function POST(request: NextRequest) {
   if (!isAdminRequest(request)) {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
   }
 
   try {
-    const { url } = await request.json();
+    const { url, id: requestedId } = await request.json();
 
     if (!url) {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 });
     }
 
     let parsedUrl: URL;
+    let originalUrl: URL;
     try {
-      parsedUrl = new URL(url);
+      originalUrl = new URL(url);
+      // 去掉转发时带上的追踪参数（可能含转发人的身份），存干净的链接
+      parsedUrl = new URL(cleanUrl(originalUrl.toString()));
     } catch {
       return NextResponse.json({ error: 'Invalid URL' }, { status: 400 });
     }
@@ -393,7 +414,7 @@ export async function POST(request: NextRequest) {
         effectiveUrl = new URL(response.url || parsedUrl.toString());
         const contentType = response.headers.get('content-type') || '';
         if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
-          const id = createHash('md5').update(parsedUrl.toString()).digest('hex').substring(0, 6);
+          const id = await resolveArticleId(parsedUrl, originalUrl, requestedId);
           const collectedAt = new Date().toISOString();
           const article: Article = {
             id,
@@ -573,7 +594,7 @@ export async function POST(request: NextRequest) {
           : fallbackContent(parsedUrl, extractionError);
 
     // Generate short ID
-    const id = createHash('md5').update(parsedUrl.toString()).digest('hex').substring(0, 6);
+    const id = await resolveArticleId(parsedUrl, originalUrl, requestedId);
 
     const article: Article = {
       id,

@@ -21,10 +21,8 @@ export default function AdminEditLink({ id }: { id: string }) {
   if (!canEdit) return null;
 
   return (
-    <div className="mb-4 flex justify-end">
-      <a href={`/${id}/edit`} className="text-sm text-blue-600 hover:underline">
-        Edit
-      </a>
-    </div>
+    <a href={`/${id}/edit`} className="text-sm text-blue-600 hover:underline">
+      编辑
+    </a>
   );
 }

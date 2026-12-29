@@ -4,6 +4,7 @@ import ensureSeq from '../../../lib/db/ensureSeq';
 import ensureArticleWorkflow from '../../../lib/db/ensureArticleWorkflow';
 import { isAdminRequest } from '../../../lib/admin';
 import { isArticleStatus } from '../../../lib/articleWorkflow';
+import { cleanUrl } from '../../../lib/format';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://agent.ladebuid.com',
@@ -25,7 +26,11 @@ export async function GET(request: NextRequest) {
     const admin = isAdminRequest(request);
     const requestedStatus = searchParams.get('status');
     const status = admin && isArticleStatus(requestedStatus) ? requestedStatus : null;
-    const query = admin ? searchParams.get('q')?.trim().slice(0, 200) || '' : '';
+    const query = searchParams.get('q')?.trim().slice(0, 200) || '';
+    // 按来源（公众号名 / 作者）筛选，访客也能用
+    const source = searchParams.get('source')?.trim().slice(0, 200) || '';
+    // 访客看不到抓取没成功的条目（没有正文，标题也可能只是一串 ID）
+    const hideBroken = !admin;
     const queryPattern = `%${query}%`;
 
     const [{ rows }, { rows: countRows }, { rows: statusRows }] = await Promise.all([
@@ -40,7 +45,9 @@ export async function GET(request: NextRequest) {
           CASE WHEN ${admin} THEN extraction_status ELSE NULL END AS extraction_status
         FROM articles
         WHERE (${status}::TEXT IS NULL OR status = ${status})
-          AND (${query} = '' OR title ILIKE ${queryPattern} OR author ILIKE ${queryPattern} OR url ILIKE ${queryPattern})
+          AND (${query} = '' OR title ILIKE ${queryPattern} OR author ILIKE ${queryPattern} OR (${admin} AND url ILIKE ${queryPattern}))
+          AND (${source} = '' OR author = ${source})
+          AND (NOT ${hideBroken} OR COALESCE(extraction_status, 'full') NOT IN ('failed', 'link_only'))
         ORDER BY seq DESC NULLS LAST, collected_at DESC
         LIMIT ${limit} OFFSET ${offset}
       `,
@@ -48,7 +55,9 @@ export async function GET(request: NextRequest) {
         SELECT COUNT(*) AS total
         FROM articles
         WHERE (${status}::TEXT IS NULL OR status = ${status})
-          AND (${query} = '' OR title ILIKE ${queryPattern} OR author ILIKE ${queryPattern} OR url ILIKE ${queryPattern})
+          AND (${query} = '' OR title ILIKE ${queryPattern} OR author ILIKE ${queryPattern} OR (${admin} AND url ILIKE ${queryPattern}))
+          AND (${source} = '' OR author = ${source})
+          AND (NOT ${hideBroken} OR COALESCE(extraction_status, 'full') NOT IN ('failed', 'link_only'))
       `,
       admin
         ? sql`SELECT status, COUNT(*)::INT AS count FROM articles GROUP BY status`
@@ -58,7 +67,7 @@ export async function GET(request: NextRequest) {
     const total = Number(countRows[0].total);
     const mapped = rows.map((r: any, i: number) => ({
       id: r.id,
-      url: r.url,
+      url: cleanUrl(r.url),
       title: r.title,
       author: r.author,
       publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,

@@ -3,6 +3,7 @@ import { revalidateTag } from 'next/cache';
 import { sql } from '@vercel/postgres';
 import { proxyArticleImages, sanitizeArticleHtml } from '../../../../lib/html';
 import { isAdminRequest } from '../../../../lib/admin';
+import { cleanUrl } from '../../../../lib/format';
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -21,7 +22,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({
       article: {
         id: article.id,
-        url: article.url,
+        url: cleanUrl(article.url),
         title: article.title,
         author: article.author,
         content: proxyArticleImages(article.content),

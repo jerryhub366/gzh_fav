@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sql } from '@vercel/postgres';
 import * as cheerio from 'cheerio';
 import { isAdminRequest } from '../../../../lib/admin';
+import { cleanUrl } from '../../../../lib/format';
 import ensureArticleWorkflow from '../../../../lib/db/ensureArticleWorkflow';
 
 function htmlToText(html: string) {
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
         `## ${index + 1}. ${row.title}`,
         '',
         `- Fav ID: ${row.id}`,
-        `- 来源: ${row.url}`,
+        `- 来源: ${cleanUrl(row.url)}`,
         `- 作者: ${row.author || '未知'}`,
         `- 标签: ${(row.tags || []).join(', ') || '无'}`,
         '',
