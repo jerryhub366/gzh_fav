@@ -230,6 +230,8 @@ export default function ArticlesPage() {
   const [searchDraft, setSearchDraft] = useState('');
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<string | null>(null);
+  // 第一页拉回来之前先显示“加载中”，不闪“这里还没有内容”
+  const [firstLoaded, setFirstLoaded] = useState(false);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [authEnabled, setAuthEnabled] = useState(true);
   const [collecting, setCollecting] = useState(false);
@@ -287,8 +289,10 @@ export default function ArticlesPage() {
         if (isFirstPage) setArticles(data.articles);
         else setArticles((previous) => [...previous, ...data.articles]);
         setTotal(data.total);
+        if (isFirstPage) setFirstLoaded(true);
         setStatusCounts(data.statusCounts || {});
       } catch (error) {
+        if (isFirstPage) setFirstLoaded(true);
         setMessage(error instanceof Error ? error.message : '加载失败');
       } finally {
         if (isFirstPage) setLoading(false);
@@ -299,11 +303,11 @@ export default function ArticlesPage() {
   );
 
   useEffect(() => {
-    // 等登录状态和链接里的筛选都读完再拉第一页，免得先拉一遍全部
-    if (authorized === null || source === null) return;
+    // 等链接里的筛选读完再拉第一页；登录状态不用等，接口按 cookie 判断，确认是管理员后会再拉一次
+    if (source === null) return;
     setArticles((previous) => (previous.length ? previous : []));
     fetchArticles(0);
-  }, [authorized, fetchArticles, source]);
+  }, [fetchArticles, source]);
 
   useEffect(() => {
     const sentinel = sentinelRef.current;
@@ -354,8 +358,7 @@ export default function ArticlesPage() {
 
   const allCount = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
   const filtering = Boolean(query || source);
-  // 登录状态和链接里的筛选读完之前还没开始拉列表，先显示“加载中”
-  const ready = authorized !== null && source !== null;
+  const ready = firstLoaded;
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-6 sm:py-10">
@@ -463,7 +466,7 @@ export default function ArticlesPage() {
                 来源：{source} ✕
               </button>
             ) : null}
-            {!loading ? <span>共 {total} 篇</span> : null}
+            {ready && !loading ? <span>共 {total} 篇</span> : null}
           </div>
         ) : null}
       </section>
